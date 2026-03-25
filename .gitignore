@@ -1,0 +1,14 @@
+# 1. Ignore everything in the directory by default
+*
+
+# 2. Un-ignore the .gitignore file itself (best practice so your rules are tracked)
+!.gitignore
+
+# 3. Un-ignore the specific files you requested
+!app.py
+!index.html
+!requirements.txt
+
+# 4. Un-ignore the 'src' directory and everything inside it
+!src/
+!src/**

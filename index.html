@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sign Language Translator</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; background-color: #f4f4f9;}
+        #videoElement { display: none; } 
+        #outputCanvas { border: 3px solid #333; border-radius: 8px; margin-top: 20px;}
+        .controls { margin-top: 20px; }
+        button { padding: 10px 20px; font-size: 16px; margin: 5px; cursor: pointer; border-radius: 5px; border: 1px solid #ccc; background: white; }
+        button:active { background: #e0e0e0; }
+        #wordDisplay { font-size: 3em; font-weight: bold; margin-top: 15px; color: #2c3e50; min-height: 50px; background: #fff; display: inline-block; padding: 10px 20px; border-radius: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.1);}
+        .active-sign { color: #27ae60; font-weight: bold; }
+        .inactive-sign { color: #7f8c8d; }
+    </style>
+</head>
+<body>
+    <h1>Real-Time Sign Language Translator</h1>
+    
+    <video id="videoElement" autoplay></video>
+    <canvas id="outputCanvas" width="640" height="480"></canvas>
+    
+    <div class="controls">
+        <h2>Current Sign: <span id="currentSign" class="inactive-sign">-</span></h2>
+        <button onclick="addLetter()">Append Sign to Word</button>
+        <button onclick="addSpace()">Add Space</button>
+        <button onclick="clearWord()">Clear Word</button>
+        <br><br>
+        <div id="wordDisplay"></div>
+    </div>
+
+    <script>
+        const video = document.getElementById('videoElement');
+        const canvas = document.getElementById('outputCanvas');
+        const ctx = canvas.getContext('2d');
+        const currentSignSpan = document.getElementById('currentSign');
+        const wordDisplay = document.getElementById('wordDisplay');
+        
+        let latestPrediction = "";
+        let currentWord = "";
+        let predictionTimeout = null; 
+
+        const guideSize = 300;
+        const guideX = (canvas.width - guideSize) / 2;
+        const guideY = (canvas.height - guideSize) / 2;
+
+        navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => { video.srcObject = stream; })
+            .catch(err => { console.error("Error accessing camera:", err); });
+
+        const ws = new WebSocket(`ws://${window.location.host}/ws/detect`);
+
+        ws.onopen = () => {
+            console.log("Connected to backend.");
+            setInterval(sendFrame, 200); 
+        };
+
+        ws.onmessage = (event) => {
+            const predictions = JSON.parse(event.data);
+            drawFrameWithBoxes(predictions);
+        };
+
+        function sendFrame() {
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = guideSize;
+                tempCanvas.height = guideSize; 
+                const tempCtx = tempCanvas.getContext('2d');
+                tempCtx.drawImage(video, guideX, guideY, guideSize, guideSize, 0, 0, guideSize, guideSize);
+                ws.send(tempCanvas.toDataURL('image/jpeg', 0.8));
+            }
+        }
+
+        function drawFrameWithBoxes(predictions) {
+            
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([10, 10]);
+            ctx.strokeRect(guideX, guideY, guideSize, guideSize);
+            ctx.setLineDash([]);
+            
+            ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+            ctx.font = "18px Arial";
+            ctx.fillText("Place Hand Here", guideX + 80, guideY - 10);
+            
+            
+            if (predictions.labels && predictions.labels.length > 0) {
+                
+                if (predictionTimeout) clearTimeout(predictionTimeout);
+
+                const label = predictions.labels[0];
+                const score = predictions.scores[0];
+                const box = predictions.boxes[0];
+
+                latestPrediction = label;
+                currentSignSpan.innerText = `${label} (${Math.round(score * 100)}%)`;
+                currentSignSpan.className = "active-sign";
+
+                // Draw Box
+                const adjX = box[0] + guideX;
+                const adjY = box[1] + guideY;
+                const w = box[2] - box[0];
+                const h = box[3] - box[1];
+
+                ctx.strokeStyle = "#00FF00";
+                ctx.lineWidth = 4;
+                ctx.strokeRect(adjX, adjY, w, h);
+                
+                ctx.fillStyle = "#00FF00";
+                ctx.font = "bold 24px Arial";
+                ctx.fillText(`${label}`, adjX, adjY - 10);
+            } else {
+                
+                if (!predictionTimeout) {
+                    predictionTimeout = setTimeout(() => {
+                        latestPrediction = "";
+                        currentSignSpan.innerText = "-";
+                        currentSignSpan.className = "inactive-sign";
+                    }, 500);
+                }
+            }
+        }
+
+        function addLetter() {
+            if (latestPrediction) {
+                currentWord += latestPrediction;
+                wordDisplay.innerText = currentWord;
+                console.log("Added letter:", latestPrediction);
+            } else {
+                console.log("No prediction active to append.");
+            }
+        }
+        
+        function addSpace() {
+            currentWord += " ";
+            wordDisplay.innerText = currentWord;
+        }
+
+        function clearWord() {
+            currentWord = "";
+            wordDisplay.innerText = "";
+        }
+    </script>
+</body>
+</html>
